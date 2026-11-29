@@ -9,6 +9,21 @@ use Illuminate\Support\Str;
 class FileController extends Controller
 {
     public function upload(Request $request) {
+
+        $user = $request->user();
+
+        if ($user->is_admin) {
+            $request->validate([
+                'file' => 'required|file',
+                'expires_in' => 'nullable|integer|min:1',
+            ]);
+        }else {
+            $request->validate([
+                'file' => 'required|file|max:512000',
+                'expires_in' => 'required|integer|min:1|max:1440',
+            ]);
+        }
+
         $request->validate([
             'file' => 'required|file|max:51200', // Max file size: 10MB
             'expires_in' => 'required|integer|min:1',
@@ -16,10 +31,34 @@ class FileController extends Controller
         ]);
 
         $uploadedFile = $request->file('file');
-        $uuid = (string) Str::uuid();
+        $fileSize = $uploadedFile->getSize();
 
-        $filePath = $uploadedFile->store('uplads', 'local');
-        $expiresAt = now()->addMinutes((int) $request->expires_in);
+        if (! $user->is_admin) {
+            $maxQuotaBytes = 500 * 1024 * 1024;
+
+            $currentUsedBytes = $user->files()
+            ->where(function ($query){
+                $query->whereNull('expires_at')
+                    ->orWhere('expires_at', '>', now());
+            })
+            ->sum('file_size');
+
+        if (($currentUsedBytes + $fileSize) > $maxQuotaBytes) {
+            $remainingMb = round(max(0, $maxQuotaBytes - $currentUsedBytes) / (1024 * 1024 ), 2);
+            return response()->json([
+                'message' => "Storage quota exceeded. You only have {$remainingMb} MB remaining out of 500 MB.",
+            ], 422);
+        }
+        }
+
+        $uuid = (string) Str::uuid();
+        $filePath = $uploadedFile->store('uploads', 'local');
+        
+        $expiresAt = $request->filled('expires_in')
+            ? now()->addMinutes((int) $request->expires_in)
+            : null;
+
+
         $sharedFile = SharedFile::create([
             'uuid' => $uuid,
             'original_name' => $uploadedFile->getClientOriginalName(),
@@ -32,8 +71,13 @@ class FileController extends Controller
 
         return response()->json([
             'message' => 'File uploaded successfully',
-            'uuid' => $sharedFile->uuid,
-            'share_url' => url('/f/{$sharedFile->uuid}'),
+            'file' => [
+                'uuid' => $sharedFile->uuid,
+                'original_name' => $sharedFile->original_name,
+                'file_size' => $sharedFile->file_size,
+                'share_url' => url('/f/{$sharedFile->uuid}'),
+                'expires_at' => $sharedFile->expires_at?->toIso8601String(),
+            ],
         ], 201);
     }
 }
