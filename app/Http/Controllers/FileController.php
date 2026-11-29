@@ -5,9 +5,37 @@ namespace App\Http\Controllers;
 use App\Models\SharedFile;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
+use Illuminate\Support\Facades\Storage;
 
 class FileController extends Controller
 {
+    public function index(Request $request){
+        $user = $request->user();
+
+        $files = $user->files()
+            ->where(function ($query) {
+                $query->whereNull('expires_at')
+                    ->orWhere('expires_at', '>', now());
+            })
+            ->latest()
+            ->get()
+            ->map(function ($file){
+                return [
+                    'uuid' => $file->uuid,
+                    'original_name' => $file->original_name,
+                    'file_size' => $file->file_size,
+                    'mime_type' => $file->mime_type,
+                    'share_url' => url("/f/{$file->uuid}"),
+                    'expires_at' => $file->expires_at?->toIso8601String(),
+                    'created_at' => $file->created_at->toIso8601String(),
+                ];
+            });
+
+        return response()->json([
+            'files' => $files,
+        ]);
+    }
+
     public function upload(Request $request) {
 
         $user = $request->user();
@@ -79,5 +107,26 @@ class FileController extends Controller
                 'expires_at' => $sharedFile->expires_at?->toIso8601String(),
             ],
         ], 201);
+    }
+
+    public function destroy(Request $request, string $uuid) {
+        $user = $request->user();
+
+        $query = SharedFile::where('uuid', $uuid);
+        if(! $user->is_admin) {
+            $query->where('user_id', $user->id);
+        }
+
+        $sharedFile = $query->firstOrFail();
+
+        if (Storage::disk('local')->exists($sharedFile->file_path)) {
+            Storage::disk('local')->delete($sharedFile->file_path);
+        }
+
+        $sharedFile->delete();
+
+        return response()->json([
+            'message' => 'File deleted successfully',
+        ]);
     }
 }
