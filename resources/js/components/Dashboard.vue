@@ -269,7 +269,6 @@ const uploadFile = async () => {
 
   try {
     const { data } = await api.post('/upload', formData, {
-      headers: { 'Content-Type': 'multipart/form-data' },
       onUploadProgress: (progressEvent) => {
         if (progressEvent.total) {
           uploadProgress.value = Math.round((progressEvent.loaded * 100) / progressEvent.total);
