@@ -1,12 +1,61 @@
 <template>
-  <div class="min-h-screen bg-slate-900 text-white flex flex-col items-center justify-center p-6">
-    <div class="bg-slate-800 p-8 rounded-2xl shadow-xl border border-slate-700 text-center max-w-md w-full">
-      <h1 class="text-2xl font-bold text-indigo-400 mb-2">Uploader App</h1>
-      <p class="text-slate-400 text-sm">Vue 3 + Tailwind CSS is successfully connected to Laravel!</p>
-    </div>
+  <div class="min-h-screen bg-slate-900 text-slate-100 flex flex-col items-center justify-center p-4 sm:p-8">
+    <div v-if="checkingAuth" class="text-slate-400 text-sm">Loading application...</div>
+
+    <AuthForm
+      v-else-if="!user"
+      @authenticated="handleAuthenticated"
+    />
+
+    <Dashboard
+      v-else
+      :user="user"
+      @logout="handleLogout"
+    />
   </div>
 </template>
 
 <script setup>
-// Component logic will go here
+import { ref, onMounted } from 'vue';
+import api from './api';
+import AuthForm from './components/AuthForm.vue';
+import Dashboard from './components/Dashboard.vue';
+
+const user = ref(null);
+const checkingAuth = ref(true);
+
+const checkSession = async () => {
+  const token = localStorage.getItem('auth_token');
+  if (!token) {
+    checkingAuth.value = false;
+    return;
+  }
+
+  try {
+    const { data } = await api.get('/me');
+    user.value = data.user;
+  } catch {
+    localStorage.removeItem('auth_token');
+    user.value = null;
+  } finally {
+    checkingAuth.value = false;
+  }
+};
+
+const handleAuthenticated = (authenticatedUser) => {
+  user.value = authenticatedUser;
+};
+
+const handleLogout = async () => {
+  try {
+    await api.post('/logout');
+  } catch {
+    // Ignore errors if token already expired
+  } finally {
+    localStorage.removeItem('auth_token');
+    user.value = null;
+  }
+};
+
+onMounted(checkSession);
 </script>
